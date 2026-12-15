@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: CraftCalc: Forever
+## Notes: WoW: Forever crafting raw material calculator — /ccf to open
+## Version: 1.5.0
+## X-Curse-Project-ID: 1758706
+## IconTexture: Interface\Icons\Trade_BlackSmithing
+## Category-enUS: Professions
+## SavedVariables: CraftCalcForeverDB
+## OptionalDeps: TradeSkillMaster, Auctionator
+
+CraftCalcForever_Data.lua
+CraftCalcForever_Looks.lua
+CraftCalcForever.lua
+CraftCalcForever_Leveling.lua
