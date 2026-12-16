@@ -1327,6 +1327,15 @@ local function adjustCartItemQty(row, delta)
     renderCart()
 end
 
+local function openCartRecipe(row)
+    local item = cart[row.index]
+    local recipe = item and recipeBySpell[item.spellId]
+    if not recipe then return end
+    currentRecipe = recipe
+    if recipe.prof ~= currentProf then selectProfession(recipe.prof) else renderList(); renderDetail() end
+    f:Show()
+end
+
 local function getCartRow(i)
     local row = cartRows[i]
     if row then return row end
@@ -1337,6 +1346,17 @@ local function getCartRow(i)
     Looks.Register(function() hl:SetColorTexture(unpack(Looks.Palette().hover)) end)
     row.icon = makeIcon(row, 16)
     row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.iconButton = CreateFrame("Button", nil, row)
+    row.iconButton:SetSize(16, 16)
+    row.iconButton:SetPoint("LEFT", row, "LEFT", 4, 0)
+    row.iconButton:SetFrameLevel(row:GetFrameLevel() + 1)
+    row.iconButton:SetScript("OnEnter", function(self)
+        local item = cart[row.index]
+        local recipe = item and recipeBySpell[item.spellId]
+        if recipe then showRecipeTooltip(self, recipe.outputId) end
+    end)
+    row.iconButton:SetScript("OnLeave", hideTooltip)
+    row.iconButton:SetScript("OnClick", function() openCartRecipe(row) end)
     Looks.Close(row, { forever = 22, classic = 22, blizzard = 16, modern = 12 }, { "RIGHT", row, "RIGHT", -3, 0 }, function()
         table.remove(cart, row.index)
         updateCartBtn()
@@ -1364,13 +1384,7 @@ local function getCartRow(i)
     row.nameTxt:SetJustifyH("LEFT")
     row.nameTxt:SetWordWrap(false)
     -- clicking a cart line opens that recipe in the main window
-    row:SetScript("OnClick", function(self)
-        local recipe = recipeBySpell[cart[self.index].spellId]
-        if not recipe then return end
-        currentRecipe = recipe
-        if recipe.prof ~= currentProf then selectProfession(recipe.prof) else renderList(); renderDetail() end
-        f:Show()
-    end)
+    row:SetScript("OnClick", openCartRecipe)
     cartRows[i] = row
     return row
 end
@@ -1481,6 +1495,7 @@ ns.Core = {
     hasAHAddon    = hasAHAddon,
     formatPrice   = formatPrice,
     getItemIcon   = getItemIcon,
+    showRecipeTooltip = showRecipeTooltip,
     hideTooltip   = hideTooltip,
     makeWindow    = makeWindow,
     makeInset     = makeInset,
