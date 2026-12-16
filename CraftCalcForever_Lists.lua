@@ -327,23 +327,30 @@ renderSavedLists = function()
     deleteListBtn:SetEnabled(selectedList ~= nil)
 end
 
-local function createSavedList()
-    local name = listNameBox:GetText():match("^%s*(.-)%s*$")
+local function addSavedList(name, recipes)
+    name = name:match("^%s*(.-)%s*$")
     if name == "" then
-        print("|cffff6060CraftCalc:|r Enter a name for the list.")
-        return
+        return nil, "Enter a name for the list."
     end
     local savedLists = getSavedLists()
-    if not savedLists then return end
+    if not savedLists then return nil, "Saved list storage is not ready." end
     for _, entry in ipairs(savedLists) do
         if entry.name:lower() == name:lower() then
-            print("|cffff6060CraftCalc:|r A list with that name already exists.")
-            return
+            return nil, "A list with that name already exists."
         end
     end
-    local entry = { name = name, recipes = {} }
+    local entry = { name = name, recipes = recipes }
     savedLists[#savedLists + 1] = entry
     selectedList = entry
+    return entry
+end
+
+local function createSavedList()
+    local entry, err = addSavedList(listNameBox:GetText(), {})
+    if not entry then
+        print("|cffff6060CraftCalc:|r " .. err)
+        return
+    end
     listNameBox:SetText("")
     listNameBox:ClearFocus()
     renderSavedLists()
@@ -352,6 +359,103 @@ end
 createListBtn:SetScript("OnClick", createSavedList)
 listNameBox:SetScript("OnEnterPressed", createSavedList)
 listNameBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+local saveCartFrame = Core.makeWindow("CraftCalcForeverSaveCartListFrame", 320, 190)
+saveCartFrame:SetPoint("CENTER", Core.cartFrame, "CENTER")
+saveCartFrame:SetFrameStrata("DIALOG")
+Core.setWindowTitle(saveCartFrame, "Save as New List")
+Core.setWindowPortrait(saveCartFrame, CART_ICON)
+
+local saveCartPrompt = Looks.Text(saveCartFrame, "GameFontHighlightSmall")
+saveCartPrompt:SetPoint("TOPLEFT", saveCartFrame, "TOPLEFT", 20, -48)
+saveCartPrompt:SetText("Enter a name for this list:")
+
+local saveCartNameBox = CreateFrame("EditBox", nil, saveCartFrame, "InputBoxTemplate")
+saveCartNameBox:SetSize(270, 22)
+saveCartNameBox:SetPoint("TOPLEFT", saveCartFrame, "TOPLEFT", 20, -74)
+saveCartNameBox:SetAutoFocus(false)
+saveCartNameBox:SetMaxLetters(48)
+saveCartNameBox:SetTextInsets(6, 6, 0, 0)
+Looks.EditBox(saveCartNameBox)
+
+local saveCartStatus = Looks.Text(saveCartFrame, "GameFontDisableSmall")
+saveCartStatus:SetPoint("TOPLEFT", saveCartFrame, "TOPLEFT", 20, -104)
+
+local function saveCartAsList()
+    local recipes, skipped, capped = {}, 0, 0
+    for _, item in ipairs(Core.cart) do
+        local recipe = Core.recipeBySpell[item.spellId]
+        if recipe then
+            local cartQty = tonumber(item.qty) or 1
+            local qty = math.max(1, math.min(20, math.floor(cartQty)))
+            if cartQty > 20 then capped = capped + 1 end
+            recipes[#recipes + 1] = { spellId = item.spellId, count = qty }
+        else
+            skipped = skipped + 1
+        end
+    end
+    if #recipes == 0 then
+        saveCartStatus:SetText("There are no available recipes in the cart.")
+        return
+    end
+
+    local entry, err = addSavedList(saveCartNameBox:GetText(), recipes)
+    if not entry then
+        saveCartStatus:SetText(err)
+        return
+    end
+
+    saveCartNameBox:SetText("")
+    saveCartNameBox:ClearFocus()
+    saveCartFrame:Hide()
+    renderSavedLists()
+    listFrame:Show()
+    if capped > 0 then
+        print("|cffff6060CraftCalc:|r List counts are limited to 20; capped " .. capped .. " cart item(s).")
+    end
+    if skipped > 0 then
+        print("|cffff6060CraftCalc:|r Skipped " .. skipped .. " unavailable cart recipe(s).")
+    end
+end
+
+local saveCartBtn = CreateFrame("Button", nil, Core.cartFrame, "UIPanelButtonTemplate")
+saveCartBtn:SetSize(126, 20)
+saveCartBtn:SetPoint("RIGHT", Core.copyCraftListButton, "LEFT", -6, 0)
+saveCartBtn:SetText("Save as New List")
+Looks.Button(saveCartBtn)
+saveCartBtn:SetEnabled(#Core.cart > 0)
+saveCartBtn:SetScript("OnClick", function()
+    saveCartNameBox:SetText("")
+    saveCartStatus:SetText("")
+    saveCartFrame:Show()
+    saveCartNameBox:SetFocus()
+    saveCartNameBox:HighlightText()
+end)
+saveCartBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Save as New List")
+    GameTooltip:AddLine("Save the cart's recipes and counts to a new list.", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+saveCartBtn:SetScript("OnLeave", Core.hideTooltip)
+
+local saveCartDialogBtn = CreateFrame("Button", nil, saveCartFrame, "UIPanelButtonTemplate")
+saveCartDialogBtn:SetSize(80, 22)
+saveCartDialogBtn:SetPoint("BOTTOMLEFT", saveCartFrame, "BOTTOMLEFT", 52, 12)
+saveCartDialogBtn:SetText("Save")
+Looks.Button(saveCartDialogBtn)
+saveCartDialogBtn:SetScript("OnClick", saveCartAsList)
+
+local cancelSaveCartBtn = CreateFrame("Button", nil, saveCartFrame, "UIPanelButtonTemplate")
+cancelSaveCartBtn:SetSize(80, 22)
+cancelSaveCartBtn:SetPoint("BOTTOMRIGHT", saveCartFrame, "BOTTOMRIGHT", -52, 12)
+cancelSaveCartBtn:SetText("Cancel")
+Looks.Button(cancelSaveCartBtn)
+cancelSaveCartBtn:SetScript("OnClick", function() saveCartFrame:Hide() end)
+
+saveCartNameBox:SetScript("OnEnterPressed", saveCartAsList)
+saveCartNameBox:SetScript("OnEscapePressed", function() saveCartFrame:Hide() end)
+saveCartFrame:SetScript("OnHide", function() saveCartNameBox:ClearFocus() end)
 
 local recipePicker = Core.makeWindow("CraftCalcForeverRecipePickerFrame", 560, 500)
 recipePicker:SetPoint("CENTER", listFrame, "CENTER")
@@ -447,7 +551,7 @@ listFrame:HookScript("OnHide", function()
     listNameBox:ClearFocus()
 end)
 
-for _, box in ipairs({ listNameBox, recipeSearch, countInput }) do
+for _, box in ipairs({ listNameBox, recipeSearch, countInput, saveCartNameBox }) do
     box:HookScript("OnEditFocusGained", function() Core.focusCapture:Show() end)
     box:HookScript("OnEditFocusLost", function() Core.focusCapture:Hide() end)
 end
@@ -455,6 +559,7 @@ Core.focusCapture:HookScript("OnMouseDown", function()
     listNameBox:ClearFocus()
     recipeSearch:ClearFocus()
     countInput:ClearFocus()
+    saveCartNameBox:ClearFocus()
 end)
 
 addListRecipesBtn:SetScript("OnClick", function()
@@ -521,10 +626,16 @@ button:SetScript("OnLeave", Core.hideTooltip)
 ns.Lists = {
     button = button,
     frame = listFrame,
+    Open = function()
+        renderSavedLists()
+        listFrame:Show()
+    end,
+    UpdateCartButton = function() saveCartBtn:SetEnabled(#Core.cart > 0) end,
     OnProfileChanged = function()
         rebuildRecipeCatalog()
         if recipePicker:IsShown() then recipePicker:Hide() end
         if countFrame:IsShown() then countFrame:Hide() end
+        if saveCartFrame:IsShown() then saveCartFrame:Hide() end
         selectedListItem = nil
         selectedList = nil
         if listFrame:IsShown() then renderSavedLists() end

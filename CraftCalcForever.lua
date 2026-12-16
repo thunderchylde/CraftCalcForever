@@ -1378,6 +1378,7 @@ end
 updateCartBtn = function()
     cartBtn:SetText("Cart (" .. #cart .. ")")
     if craftListFrame:IsShown() then refreshCraftList() end
+    if ns.Lists and ns.Lists.UpdateCartButton then ns.Lists.UpdateCartButton() end
 end
 
 renderCartMats = function()
@@ -1488,6 +1489,7 @@ ns.Core = {
     PROF_ICONS    = PROF_ICONS,
     mainFrame     = f,
     cartButton    = cartBtn,
+    copyCraftListButton = copyCraftListBtn,
     cartFrame     = cw,
     openRecipe    = function(recipe, qty)
         currentRecipe = recipe
@@ -1969,6 +1971,10 @@ SlashCmdList["CRAFTCALCFOREVER"] = function(msg)
     if cmd == "cart" then
         renderCart()
         cw:Show()
+        return
+    end
+    if cmd == "lists" then
+        ns.Lists.Open()
         return
     end
     if cmd == "theme" or cmd == "look" then
