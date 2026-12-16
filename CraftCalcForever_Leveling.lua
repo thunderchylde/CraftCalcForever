@@ -30,10 +30,11 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local function profDB()
     local core = ns.Core
     local key = core and core.charKey()
-    if not (CraftCalcForeverDB and key) then return nil end
-    CraftCalcForeverDB.profs = type(CraftCalcForeverDB.profs) == "table" and CraftCalcForeverDB.profs or {}
-    CraftCalcForeverDB.profs[key] = CraftCalcForeverDB.profs[key] or {}
-    return CraftCalcForeverDB.profs[key]
+    local db = ns.DB
+    if not (db and key) then return nil end
+    db.profs = type(db.profs) == "table" and db.profs or {}
+    db.profs[key] = db.profs[key] or {}
+    return db.profs[key]
 end
 
 -- skill, max, modifier for a profession from the character's skill list (no window needed)
@@ -107,7 +108,7 @@ end
 
 -- Working Overtime rank: what the player set, else 5 if the talent is known, else 0
 local function overtimeRank()
-    local db = CraftCalcForeverDB
+    local db = ns.DB
     if db and type(db.overtime) == "number" then return db.overtime end
     local known = (IsPlayerSpell and IsPlayerSpell(OVERTIME_SPELL)) or (IsSpellKnown and IsSpellKnown(OVERTIME_SPELL))
     return known and OVERTIME_MAX or 0
@@ -235,8 +236,8 @@ core.setWindowTitle(pw, "Level Up")
 pw:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local pt, _, rpt, x, y = self:GetPoint()
-    CraftCalcForeverDB = CraftCalcForeverDB or {}
-    CraftCalcForeverDB.levelPos = { pt, rpt, x, y }
+    local db = ns.DB
+    if db then db.levelPos = { pt, rpt, x, y } end
 end)
 
 local function label(text, template)
@@ -284,8 +285,8 @@ end
 otBox:SetScript("OnTextChanged", function(self, user)
     updateOtHint()
     if user then
-        CraftCalcForeverDB = CraftCalcForeverDB or {}
-        CraftCalcForeverDB.overtime = math.min(OVERTIME_MAX, tonumber(self:GetText()) or 0)
+        local db = ns.DB
+        if db then db.overtime = math.min(OVERTIME_MAX, tonumber(self:GetText()) or 0) end
     end
 end)
 
@@ -297,8 +298,8 @@ buyCb:SetPoint("TOPLEFT", otLbl, "BOTTOMLEFT", -4, -8)
 local buyLbl = label("Also use recipes I'd have to buy (recipe items)")
 buyLbl:SetPoint("LEFT", buyCb, "RIGHT", 2, 0)
 buyCb:SetScript("OnClick", function(self)
-    CraftCalcForeverDB = CraftCalcForeverDB or {}
-    CraftCalcForeverDB.levelBuyRecipes = self:GetChecked() and true or false
+    local db = ns.DB
+    if db then db.levelBuyRecipes = self:GetChecked() and true or false end
 end)
 
 local scanTip = label(nil, "GameFontHighlightSmall")
@@ -357,7 +358,7 @@ local function refreshInputs()
     local target = maxRank and maxRank > (rank or 0) and maxRank or 300
     toBox:SetText(tostring(target))
     otBox:SetText(tostring(overtimeRank()))
-    buyCb:SetChecked(CraftCalcForeverDB and CraftCalcForeverDB.levelBuyRecipes or false)
+    buyCb:SetChecked(ns.DB and ns.DB.levelBuyRecipes or false)
     updateOtHint()
     local lines = {}
     if core.hasAHAddon() then
@@ -428,8 +429,8 @@ planBtn:SetScript("OnClick", runPlan)
 
 function ns.OpenLeveling()
     if pw:IsShown() then pw:Hide() return end
-    if CraftCalcForeverDB and CraftCalcForeverDB.levelPos then
-        local p = CraftCalcForeverDB.levelPos
+    if ns.DB and ns.DB.levelPos then
+        local p = ns.DB.levelPos
         pw:ClearAllPoints()
         pw:SetPoint(p[1], UIParent, p[2], p[3], p[4])
     end
