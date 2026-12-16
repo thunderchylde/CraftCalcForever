@@ -40,6 +40,20 @@ local currentRecipe    = nil
 local currentQty       = 1
 local searchQuery      = ""
 local cart             = {}   -- array of {spellId, qty, name, prof}
+local DB
+local aceDB
+local activeProfile
+
+local DB_DEFAULTS = {
+    profile = {
+        bank = {},
+        cart = {},
+        collapsed = {},
+        deconstructed = true,
+        profs = {},
+        theme = "forever",
+    },
+}
 
 -- ── forward declarations ──────────────────────────────────────────────────────
 local renderCart, renderCartMats, updateCartBtn, renderList, renderDetail, selectProfession
@@ -143,14 +157,14 @@ local function hideTooltip() GameTooltip:Hide() end
 local bankOpen = false
 local charKey
 local function bankSnapshot()
-    local db = CraftCalcForeverDB
+    local db = DB
     if not (db and charKey) then return nil end
     if type(db.bank) ~= "table" then db.bank = {} end
     return db.bank[charKey]
 end
 
 local function scanBank()
-    if not (CraftCalcForeverDB and charKey) then return end
+    if not (DB and charKey) then return end
     local snap = {}
     for id in pairs(CraftCalcForeverItems) do
         if id > 0 then
@@ -158,8 +172,8 @@ local function scanBank()
             if n > 0 then snap[id] = n end
         end
     end
-    if type(CraftCalcForeverDB.bank) ~= "table" then CraftCalcForeverDB.bank = {} end
-    CraftCalcForeverDB.bank[charKey] = snap
+    if type(DB.bank) ~= "table" then DB.bank = {} end
+    DB.bank[charKey] = snap
 end
 
 -- items in bags plus the bank (live while it is open, the last snapshot otherwise)
@@ -249,7 +263,7 @@ end
 -- Deconstructed toggle (same as the site). On (default): crafted reagents are broken down
 -- into raw materials. Off: the recipe's own reagents, sub-crafted items left whole.
 local function isDeconstructed()
-    return not (CraftCalcForeverDB and CraftCalcForeverDB.deconstructed == false)
+    return not (DB and DB.deconstructed == false)
 end
 
 local function addRecipeMats(recipe, batches, totals)
@@ -401,8 +415,8 @@ setWindowPortrait(f, PROF_ICONS["Blacksmithing"])
 f:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local pt, _, rpt, x, y = self:GetPoint()
-    CraftCalcForeverDB = CraftCalcForeverDB or {}
-    CraftCalcForeverDB.pos = { pt, rpt, x, y }
+    DB = DB or {}
+    DB.pos = { pt, rpt, x, y }
 end)
 
 -- search box (the template brings its own magnifier, hint and clear button)
@@ -535,8 +549,8 @@ local function makeDeconCheck(parent, hdr, onText, offText)
     lbl:SetText("Deconstructed")
     if cb.SetHitRectInsets then cb:SetHitRectInsets(0, -80, 0, 0) end   -- label is clickable too
     cb:SetScript("OnClick", function(self)
-        CraftCalcForeverDB = CraftCalcForeverDB or {}
-        CraftCalcForeverDB.deconstructed = self:GetChecked() and true or false
+        DB = DB or {}
+        DB.deconstructed = self:GetChecked() and true or false
         syncDeconChecks()
         if currentRecipe then renderDetail() end
         if CraftCalcForeverCartFrame and CraftCalcForeverCartFrame:IsShown() then renderCartMats() end
@@ -794,7 +808,7 @@ local function getHeader(i)
     h.label:SetJustifyH("LEFT")
     h.label:SetWordWrap(false)
     h:SetScript("OnClick", function(self)
-        local collapsed = CraftCalcForeverDB.collapsed
+        local collapsed = DB.collapsed
         collapsed[self.catName] = not collapsed[self.catName] or nil
         renderList()
     end)
@@ -883,7 +897,7 @@ end
 
 renderList = function()
     local groups = buildGroups()
-    local collapsed = CraftCalcForeverDB.collapsed
+    local collapsed = DB.collapsed
     local palette = Looks.Palette()
     local y, hi, ri, total = 0, 0, 0, 0
     for _, g in ipairs(groups) do
@@ -1113,7 +1127,7 @@ end
 selectProfession = function(name)
     if not recipesByProf[name] then name = profList[1] and profList[1].name end
     currentProf = name
-    CraftCalcForeverDB.prof = name
+    DB.prof = name
     setWindowTitle(f, name or "CraftCalc: Forever")
     setWindowPortrait(f, PROF_ICONS[name] or FALLBACK_ICON)
     detailArt:SetTexture(PROF_ICONS[name] or FALLBACK_ICON)
@@ -1136,8 +1150,8 @@ setWindowPortrait(cw, CART_ICON)
 cw:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     local pt, _, rpt, x, y = self:GetPoint()
-    CraftCalcForeverDB = CraftCalcForeverDB or {}
-    CraftCalcForeverDB.cartPos = { pt, rpt, x, y }
+    DB = DB or {}
+    DB.cartPos = { pt, rpt, x, y }
 end)
 
 local cartInset = makeInset(cw)
@@ -1616,12 +1630,12 @@ local function choiceLabel(key)
 end
 
 local function refreshMenu()
-    local choice = CraftCalcForeverDB and CraftCalcForeverDB.theme or "forever"
+    local choice = DB and DB.theme or "forever"
     for _, item in ipairs(menuItems) do item.check:SetShown(item.key == choice) end
 end
 
 local function setLookChoice(choice)
-    CraftCalcForeverDB.theme = choice
+    DB.theme = choice
     Looks.Apply(Looks.Resolve(choice))
     refreshMenu()
 end
@@ -1746,30 +1760,71 @@ events:SetScript("OnEvent", function(self, event, arg1)
         initData()
         -- the Forever beta's SavedVariables loader is unreliable, so a missing DB is normal
         CraftCalcForeverDB = type(CraftCalcForeverDB) == "table" and CraftCalcForeverDB or {}
-        if type(CraftCalcForeverDB.collapsed) ~= "table" then CraftCalcForeverDB.collapsed = {} end
-        -- restore cart (copy saved entries into runtime cart table, then link)
-        if type(CraftCalcForeverDB.cart) == "table" then
-            for _, item in ipairs(CraftCalcForeverDB.cart) do
-                if recipeBySpell[item.spellId] then cart[#cart + 1] = item end
+        local legacySettings = {}
+        local hasAceDBData = type(CraftCalcForeverDB.profiles) == "table"
+            and type(CraftCalcForeverDB.profileKeys) == "table"
+        if not hasAceDBData then
+            for key, value in pairs(CraftCalcForeverDB) do
+                legacySettings[key] = value
             end
         end
-        CraftCalcForeverDB.cart = cart
-        updateCartBtn()
-        syncDeconChecks()
-        -- restore window positions
-        if CraftCalcForeverDB.pos then
-            local p = CraftCalcForeverDB.pos
+        aceDB = LibStub("AceDB-3.0"):New("CraftCalcForeverDB", DB_DEFAULTS, true)
+        DB = aceDB.profile
+        for key, value in pairs(legacySettings) do DB[key] = value end
+        ns.DB = DB
+        ns.Core.db = aceDB
+
+        local function activateProfile(_, changedDB)
+            if changedDB and changedDB ~= aceDB then return end
+            if activeProfile and activeProfile ~= aceDB.profile then
+                local previousCart = {}
+                for i, item in ipairs(cart) do previousCart[i] = item end
+                activeProfile.cart = previousCart
+            end
+
+            DB = aceDB.profile
+            activeProfile = DB
+            ns.DB = DB
+            if type(DB.bank) ~= "table" then DB.bank = {} end
+            if type(DB.cart) ~= "table" then DB.cart = {} end
+            if type(DB.collapsed) ~= "table" then DB.collapsed = {} end
+            if type(DB.profs) ~= "table" then DB.profs = {} end
+
+            for i = #cart, 1, -1 do cart[i] = nil end
+            for _, item in ipairs(DB.cart) do
+                if type(item) == "table" and recipeBySpell[item.spellId] then
+                    cart[#cart + 1] = item
+                end
+            end
+            DB.cart = cart
+            updateCartBtn()
+            syncDeconChecks()
+
             f:ClearAllPoints()
-            f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-        end
-        if CraftCalcForeverDB.cartPos then
-            local p = CraftCalcForeverDB.cartPos
+            if DB.pos then
+                local p = DB.pos
+                f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+            else
+                f:SetPoint("CENTER")
+            end
             cw:ClearAllPoints()
-            cw:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+            if DB.cartPos then
+                local p = DB.cartPos
+                cw:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+            else
+                cw:SetPoint("TOPLEFT", UIParent, "CENTER", FW / 2 + 50, FH / 2)
+            end
+
+            DB.theme = Looks.Resolve(DB.theme)
+            Looks.Apply(DB.theme)
+            selectProfession(DB.prof)
+            if cw:IsShown() then renderCart() end
         end
-        CraftCalcForeverDB.theme = Looks.Resolve(CraftCalcForeverDB.theme)
-        Looks.Apply(Looks.Resolve(CraftCalcForeverDB.theme))
-        selectProfession(CraftCalcForeverDB.prof)
+
+        aceDB.RegisterCallback(ADDON, "OnProfileChanged", activateProfile)
+        aceDB.RegisterCallback(ADDON, "OnProfileCopied", activateProfile)
+        aceDB.RegisterCallback(ADDON, "OnProfileReset", activateProfile)
+        activateProfile(nil, aceDB)
     elseif event == "PLAYER_LOGIN" then
         local name, realm = UnitName("player"), GetRealmName and GetRealmName()
         charKey = (name or "?") .. "-" .. (realm or "?")
@@ -1791,7 +1846,7 @@ local THEME_ALIASES = {
 }
 
 -- /ccf debug: snapshot of everything drawn in the main window (and its tabs) into
--- CraftCalcForeverDB.debug, readable from SavedVariables after a /reload
+-- DB.debug, readable from SavedVariables after a /reload
 local function dumpWindow()
     local out, fl, ft = {}, f:GetLeft() or 0, f:GetTop() or 0
     local function keyOf(obj, parent)
@@ -1840,7 +1895,7 @@ local function dumpWindow()
             ct and tostring(ct:GetTexture()) or "none", ct and ct:GetAlpha() or -1, ct and tostring(ct:IsVisible()) or "-",
             ct and tostring(ct:GetDrawLayer()) or "-", ht and tostring(ht:GetTexture()) or "none")
     end
-    CraftCalcForeverDB.debug = out
+    DB.debug = out
     print("|cffdca77fCraftCalc:|r window snapshot saved (" .. #out .. " lines). Type /reload so it's written to disk.")
 end
 

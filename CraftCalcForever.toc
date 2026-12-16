@@ -6,8 +6,12 @@
 ## IconTexture: Interface\Icons\Trade_BlackSmithing
 ## Category-enUS: Professions
 ## SavedVariables: CraftCalcForeverDB
+## X-Embeds: Ace3
 ## OptionalDeps: TradeSkillMaster, Auctionator
 
+Libs\Ace3\LibStub\LibStub.lua
+Libs\Ace3\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\Ace3\AceDB-3.0\AceDB-3.0.lua
 CraftCalcForever_Data.lua
 CraftCalcForever_Looks.lua
 CraftCalcForever.lua
