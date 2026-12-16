@@ -15,4 +15,5 @@ Libs\Ace3\AceDB-3.0\AceDB-3.0.lua
 CraftCalcForever_Data.lua
 CraftCalcForever_Looks.lua
 CraftCalcForever.lua
+CraftCalcForever_Lists.lua
 CraftCalcForever_Leveling.lua

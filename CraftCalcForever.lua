@@ -50,6 +50,7 @@ local DB_DEFAULTS = {
         cart = {},
         collapsed = {},
         deconstructed = true,
+        lists = {},
         profs = {},
         theme = "forever",
     },
@@ -335,6 +336,7 @@ local function makeWindow(name, w, h)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetClampedToScreen(true)
     frame:SetFrameStrata("MEDIUM")
     frame:SetToplevel(true)
@@ -1165,7 +1167,7 @@ cartItemsHdr:SetText("Crafts")
 
 local copyCraftListBtn = CreateFrame("Button", nil, cw, "UIPanelButtonTemplate")
 copyCraftListBtn:SetSize(76, 20)
-copyCraftListBtn:SetPoint("BOTTOMRIGHT", cartInset, "TOPRIGHT", -4, -4)
+copyCraftListBtn:SetPoint("BOTTOMRIGHT", cartInset, "TOPRIGHT", -4, 4)
 copyCraftListBtn:SetText("Copy list")
 Looks.Button(copyCraftListBtn)
 
@@ -1317,6 +1319,14 @@ cartTotalCostLabel:SetWordWrap(false)
 
 local cartRows, cartMatRows = {}, {}
 
+local function adjustCartItemQty(row, delta)
+    local item = cart[row.index]
+    if not item then return end
+    item.qty = math.max(1, item.qty + delta)
+    updateCartBtn()
+    renderCart()
+end
+
 local function getCartRow(i)
     local row = cartRows[i]
     if row then return row end
@@ -1332,11 +1342,25 @@ local function getCartRow(i)
         updateCartBtn()
         renderCart()
     end)
+    row.minusBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.minusBtn:SetSize(20, 18)
+    row.minusBtn:SetPoint("RIGHT", row, "RIGHT", -88, 0)
+    row.minusBtn:SetText("-")
+    Looks.Button(row.minusBtn)
+    row.minusBtn:SetScript("OnClick", function() adjustCartItemQty(row, -1) end)
+    row.plusBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.plusBtn:SetSize(20, 18)
+    row.plusBtn:SetPoint("RIGHT", row, "RIGHT", -28, 0)
+    row.plusBtn:SetText("+")
+    Looks.Button(row.plusBtn)
+    row.plusBtn:SetScript("OnClick", function() adjustCartItemQty(row, 1) end)
     row.qtyTxt = makeText(row, "GameFontNormalSmall")
-    row.qtyTxt:SetPoint("RIGHT", row, "RIGHT", -28, 0)
+    row.qtyTxt:SetSize(30, CART_ROW_H)
+    row.qtyTxt:SetPoint("RIGHT", row.plusBtn, "LEFT", -4, 0)
+    row.qtyTxt:SetJustifyH("CENTER")
     row.nameTxt = makeText(row, "GameFontHighlightSmall")
     row.nameTxt:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-    row.nameTxt:SetPoint("RIGHT", row.qtyTxt, "LEFT", -6, 0)
+    row.nameTxt:SetPoint("RIGHT", row.minusBtn, "LEFT", -6, 0)
     row.nameTxt:SetJustifyH("LEFT")
     row.nameTxt:SetWordWrap(false)
     -- clicking a cart line opens that recipe in the main window
@@ -1405,27 +1429,45 @@ renderCart = function()
 end
 
 -- ── add to cart ───────────────────────────────────────────────────────────────
-local function addToCart()
-    if not currentRecipe then return end
+local function addToCart(recipe, qty, deferRefresh)
+    recipe = recipe or currentRecipe
+    qty = qty or currentQty
+    if not recipe then return false end
     for _, item in ipairs(cart) do
-        if item.spellId == currentRecipe.spellId then
-            item.qty = item.qty + currentQty
-            updateCartBtn()
-            if cw:IsShown() then renderCart() end
-            return
+        if item.spellId == recipe.spellId then
+            item.qty = item.qty + qty
+            if not deferRefresh then
+                updateCartBtn()
+                if cw:IsShown() then renderCart() end
+            end
+            return true
         end
     end
     cart[#cart + 1] = {
-        spellId  = currentRecipe.spellId,
-        qty      = currentQty,
-        name     = currentRecipe.name,
-        prof     = currentRecipe.prof,
+        spellId  = recipe.spellId,
+        qty      = qty,
+        name     = recipe.name,
+        prof     = recipe.prof,
     }
-    updateCartBtn()
-    if cw:IsShown() then renderCart() end
+    if not deferRefresh then
+        updateCartBtn()
+        if cw:IsShown() then renderCart() end
+    end
+    return true
 end
 
-addToCartBtn:SetScript("OnClick", addToCart)
+local function addRecipesToCart(entries)
+    local changed = false
+    for _, entry in ipairs(entries) do
+        if addToCart(entry.recipe, entry.qty, true) then changed = true end
+    end
+    if changed then
+        updateCartBtn()
+        if cw:IsShown() then renderCart() end
+    end
+end
+
+addToCartBtn:SetScript("OnClick", function() addToCart() end)
 
 -- ── shared with CraftCalcForever_Leveling.lua ─────────────────────────────────
 ns.Core = {
@@ -1438,13 +1480,24 @@ ns.Core = {
     hasAHAddon    = hasAHAddon,
     formatPrice   = formatPrice,
     getItemIcon   = getItemIcon,
+    hideTooltip   = hideTooltip,
     makeWindow    = makeWindow,
     makeInset     = makeInset,
     setWindowTitle    = setWindowTitle,
     setWindowPortrait = setWindowPortrait,
     PROF_ICONS    = PROF_ICONS,
     mainFrame     = f,
+    cartButton    = cartBtn,
     cartFrame     = cw,
+    openRecipe    = function(recipe, qty)
+        currentRecipe = recipe
+        currentQty = qty or 1
+        qtyBox:SetText(tostring(currentQty))
+        selectProfession(recipe.prof)
+        f:Show()
+    end,
+    addRecipeToCart = addToCart,
+    addRecipesToCart = addRecipesToCart,
     currentProf   = function() return currentProf end,
     charKey       = function() return charKey end,
     -- replace the cart with a list of {spellId, qty, note}
@@ -1505,6 +1558,7 @@ focusCapture:SetScript("OnMouseDown", function(self)
     self:Hide()
 end)
 focusCapture:Hide()
+ns.Core.focusCapture = focusCapture
 
 for _, box in ipairs({ searchBox, qtyBox, craftListEditBox }) do
     box:HookScript("OnEditFocusGained", function() focusCapture:Show() end)
@@ -1591,6 +1645,9 @@ local function layoutForLook(look)
     themeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", l.menu[1], l.menu[2])
     cartBtn:ClearAllPoints()
     cartBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", l.side, l.bottom)
+    levelBtn:ClearAllPoints()
+    local listsButton = ns.Lists and ns.Lists.button
+    levelBtn:SetPoint("LEFT", listsButton or cartBtn, "RIGHT", 6, 0)
     addToCartBtn:ClearAllPoints()
     addToCartBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -l.side, l.bottom)
     raiseThemeBtn()
@@ -1601,6 +1658,8 @@ local function layoutForLook(look)
     cartTotalCostLabel:ClearAllPoints()
     cartTotalCostLabel:SetPoint("BOTTOMRIGHT", cw, "BOTTOMRIGHT", -(l.side + 4), l.bottom + 6)
 end
+
+ns.Core.layoutForLook = layoutForLook
 layoutForLook(Looks.current)
 
 -- the picker: the four looks
@@ -1788,8 +1847,8 @@ events:SetScript("OnEvent", function(self, event, arg1)
             if type(DB.bank) ~= "table" then DB.bank = {} end
             if type(DB.cart) ~= "table" then DB.cart = {} end
             if type(DB.collapsed) ~= "table" then DB.collapsed = {} end
+            if type(DB.lists) ~= "table" then DB.lists = {} end
             if type(DB.profs) ~= "table" then DB.profs = {} end
-
             for i = #cart, 1, -1 do cart[i] = nil end
             for _, item in ipairs(DB.cart) do
                 if type(item) == "table" and recipeBySpell[item.spellId] then
@@ -1819,6 +1878,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
             Looks.Apply(DB.theme)
             selectProfession(DB.prof)
             if cw:IsShown() then renderCart() end
+            ns.Lists.OnProfileChanged()
         end
 
         aceDB.RegisterCallback(ADDON, "OnProfileChanged", activateProfile)
@@ -1924,6 +1984,7 @@ SlashCmdList["CRAFTCALCFOREVER"] = function(msg)
     if f:IsShown() then
         f:Hide()
         cw:Hide()
+        if ns.Lists.frame then ns.Lists.frame:Hide() end
     else
         renderDetail()
         f:Show()
